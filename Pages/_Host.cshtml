@@ -1,0 +1,67 @@
+@page "/"
+@using Microsoft.AspNetCore.Components.Web
+@namespace MiniChat.Pages
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="~/" />
+    <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link href="css/site.css" rel="stylesheet" />
+
+    @* <link href="MiniChat.styles.css" rel="stylesheet" /> *@
+
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <!--fa5-css-->
+    @* <link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.1.1/css/all.css"
+        integrity="sha384-O8whS3fhG2OnA5Kas0Y9l3cfpmYjapjI0E4theH4iuMD+pLhbf6JI0jIMfYcK3yZ" crossorigin="anonymous"> *@
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css"
+        integrity="sha512-2SwdPD6INVrV/lHTZbO2nodKhrnDdJK9/kg2XD1r9uGqPo1cUbujc+IYdlYdEErWNu69gVcYgdxlmVmzTWnetw=="
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css">
+    <component type="typeof(HeadOutlet)" render-mode="ServerPrerendered" />
+</head>
+
+<body>
+
+    <component type="typeof(App)" render-mode="ServerPrerendered" />
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"
+        integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI"
+        crossorigin="anonymous"></script>
+    <!--js blazor-->
+    <script src="_framework/blazor.server.js"></script>
+    <script src="chat.js"></script>
+
+
+    @* hàm này nằm chờ sẵn trong trình duyệt do script tạo ra
+    khi vào OnAfterRender rồi chạy InvokeVoidAsync
+    thì code bên trong từ dòng addEvent mới thực hiện
+     *@
+    <script>
+        // Hàm này sẽ được Blazor gọi để bắt đầu nghe ngóng
+        // vì js là thứ duy nhất nghe được sự kiện storage của trình duyệt, C# nằm ở server ko nghe được
+        //dòng đầu tiên là định nghĩa hàm
+        window.listenForLogout = (dotNetHelper) => {
+            //dòng này là hành động
+            window.addEventListener('storage', (event) => {
+                if (event.key === 'sessionUser' && event.newValue === null) {
+                    dotNetHelper.invokeMethodAsync('ForceLogout');
+                }
+            });
+        };
+        //nhiệm vụ duy nhất: thấy tab khác xóa session thì báo về ngay
+    </script>
+</body>
+
+</html>

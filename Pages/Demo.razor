@@ -1,0 +1,30 @@
+@page "/good-page"
+
+@if (isLoading)
+{
+    // Người dùng thấy cái này ngay lập tức
+    <p>🌀 Đang tải dữ liệu, vui lòng chờ...</p>
+}
+else
+{
+    <h3>Trang Web Mượt Mà</h3>
+    <p>Dữ liệu: @data</p>
+}
+
+@code {
+    private string data = "";
+    private bool isLoading = true;
+
+    // ✅ CHUẨN: Dùng Async/Await
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true; // Bật cờ loading
+
+        // Giả lập gọi Database mất 3 giây
+        // Lệnh này nói: "Server cứ đi làm việc khác đi (vẽ giao diện), 3s sau quay lại đây"
+        await Task.Delay(3000); 
+
+        data = "Dữ liệu đã về (Mượt mà)";
+        isLoading = false; // Tắt cờ loading
+    }
+}

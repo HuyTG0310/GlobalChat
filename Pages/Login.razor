@@ -1,0 +1,93 @@
+@using Microsoft.AspNetCore.Components.Forms
+@page "/"
+@using Microsoft.AspNetCore.Components.Web
+@using MiniChat.Services
+@using MiniChat.Models
+@using System.Threading.Tasks
+@inject NavigationManager nav
+@inject User MyUser
+@inject UserManagement userManagement
+@inject Blazored.LocalStorage.ILocalStorageService localStorage
+
+
+
+<PageTitle>Đăng Nhập</PageTitle>
+
+<div class="d-flex justify-content-center align-items-center min-vh-100 bg-black text-light" data-bs-theme="dark">
+
+    <div class="card border-secondary" style="width: 100%; max-width: 380px; background-color: #111;">
+        <div class="card-body p-4">
+
+            <div class="text-center mb-4">
+                <h4 class="text-uppercase text-success fw-bold" style="letter-spacing: 2px;">Access Portal</h4>
+                <div class="bg-success mx-auto mt-2" style="height: 2px; width: 50px;"></div>
+            </div>
+
+            <EditForm Model="@user" OnSubmit="Navigate">
+                <div class="mb-3">
+                    <label class="form-label text-secondary small text-uppercase fw-bold">Username</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-dark border-secondary text-secondary"><i
+                                class="bi bi-person"></i></span>
+                        <input type="text" class="form-control bg-dark border-secondary text-light focus-ring-success"
+                            @bind="user.UserName" placeholder="Enter username">
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label text-secondary small text-uppercase fw-bold">Password</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-dark border-secondary text-secondary"><i
+                                class="bi bi-key"></i></span>
+                        <input type="password" class="form-control bg-dark border-secondary text-light"
+                            @bind="user.Password" placeholder="••••••">
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-success w-100 text-uppercase fw-bold py-2">
+                    <i class="bi bi-unlock-fill me-2"></i> Login System
+                </button>
+
+            </EditForm>
+
+            @if (!string.IsNullOrEmpty(errorMsg))
+            {
+                <div class="mt-3 text-danger text-center border border-danger p-2 rounded bg-danger-subtle bg-opacity-10">
+                    @errorMsg
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+
+
+@code {
+
+    User user = new User();
+    string errorMsg = "";
+
+    public async Task Navigate()
+    {
+        //tìm tài khoản
+        User foundUser = userManagement.SearchUserAccount(user.UserName, user.Password);
+        //nếu ko tìm thấy
+        if (foundUser == null)
+        {
+            //thông báo thử lại kết thúc hàm
+            errorMsg = "Try again!";
+            return;
+        }
+        //nếu tìm thấy thì gán tên cho biến MyUser
+        @* MyUser.UserName = user.UserName; *@
+        @* MyUser = user;
+        nếu gán như này thì bên login sẽ có địa chỉ mới vd 112
+        trong khi bên index vẫn là địa chỉ cũ 111 nên nó ko nhận dữ liệu được
+         *@
+        MyUser.copyData(foundUser);
+        //lưu thông tin vào session
+        await localStorage.SetItemAsync("sessionUser", MyUser.UserName);
+        await localStorage.SetItemAsync("sessionFullName", MyUser.FullName);
+        nav.NavigateTo("/chatBox");
+    }
+}

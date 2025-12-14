@@ -1,0 +1,404 @@
+@page "/chatBox"
+@using Microsoft.AspNetCore.Components.Sections
+@using Microsoft.JSInterop
+@using System.Threading.Tasks
+@using MiniChat.Services
+@using MiniChat.Models
+@* thanh điều hướng *@
+@inject NavigationManager nav
+@* đối tượng chung của toàn bộ người dùng*@
+@inject ChatService ChatService
+@* đại diện cho mỗi người dùng riêng biệt
+vd địa chỉ là 111 thì phía bên login cũng là 111
+ *@
+@inject User MyUser
+@inject IJSRuntime JS
+@inject Blazored.LocalStorage.ILocalStorageService localStorage
+@inject UserManagement userManagement
+
+@implements IDisposable
+
+<PageTitle>Phòng Chat 3TL</PageTitle>
+
+@if (isLoading)
+{
+    <p>Đang tải dữ liệu....</p>
+}
+else
+{
+    <div class="container py-3">
+        <h3>Nhóm thầy Huy6969</h3>
+
+        <div class="mb-3 d-flex justify-content-between">
+            <label class="bg-warning text-dark p-2" style="border-radius: 8px;">@MyUser.FullName</label>
+            <button class="btn btn-danger p-1" @onclick="Logout">Logout</button>
+        </div>
+
+        <div class="card shadow-sm mb-3">
+            <div id="chatBox" class="card-body overflow-auto" style="height: 60vh; background: #f0f2f5;">
+                @for (int i = 0; i < ChatService.Messages.Count; i++) //duyệt toàn bộ tin nhắn trong kho chung
+                {
+                    ChatMessage c = ChatService.Messages[i];
+                    // Kiểm tra xem tin nhắn này có phải của mình không
+                    bool isMyMessage = c.UserName == MyUser.UserName;
+                    //nếu là user gửi thì đơn thuần hiển thị tin nhắn
+                    @if (isMyMessage)
+                    {
+                        <div class="d-flex mb-2 justify-content-end">
+                            <div class="p-2 rounded text-white bg-primary" style="max-width: 70%;">
+                                @c.Message
+                                <small class="d-block text-light" style="font-size: 11px;">@c.TimeNow</small>
+                            </div>
+                        </div>
+                    }
+                    //nếu ko phải mình gửi mà là tin nhắn đầu tiên -> phải có hình
+                    else
+                    {
+                        @if (i == 0 || !c.UserName.Equals(ChatService.Messages[i - 1].UserName))
+                        {
+                            <div class="d-flex mb-2 justify-content-start">
+                                <img src="@(userManagement.getAvatarByUserName(c.UserName))"
+                                    style="width: 40.5px; height: 40.5px; border-radius: 50%;">
+                                <div class="p-2 rounded text-white bg-secondary ms-2" style="max-width: 70%;">
+                                    <small class="d-block fw-bold text-light">@c.UserName</small>
+                                    @c.Message
+                                    <small class="d-block text-light" style="font-size: 11px;">@c.TimeNow</small>
+                                </div>
+                            </div>
+                        }
+                        //không phải mình gửi, tin nhắn ko có avatar
+                        else
+                        {
+                            <div class="d-flex mb-2">
+                                <div class="p-2 rounded text-white bg-secondary ms-5" style="max-width: 70%;">
+                                    <small class="d-block fw-bold text-light">@c.UserName</small>
+                                    @c.Message
+                                    <small class="d-block text-light" style="font-size: 11px;">@c.TimeNow</small>
+                                </div>
+                            </div>
+                        }
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="input-group">
+            <input type="text" class="form-control" @bind="newMessage" placeholder="Nhập tin nhắn..."
+                @onkeyup="@EnterKey" />
+            <button class="btn btn-primary" @onclick="Send"><i class="fa fa-paper-plane"></i></button>
+        </div>
+    </div>
+}
+
+
+
+@code {
+    private string newMessage = "";
+    bool isLoading = true;
+    DotNetObjectReference<Index> objRef;
+    DateTime nowVn = DateTime.UtcNow.AddHours(7);
+
+
+    //hàm chạy đầu tiên khi chuyển sang /chatBox hoặc ấn F5 tại /chatBox
+    protected override void OnInitialized()
+    {
+        //nếu có dữ liệu thì tắt loading luôn (từ login sang)
+        if (!string.IsNullOrEmpty(MyUser.UserName))
+        {
+            isLoading = false;
+            SetupChat();
+        }
+        //nếu ko có dữ liệu (F5)
+        else
+        {
+            isLoading = true;
+        }
+    }
+
+
+    //hàm được gọi rất nhiều lần
+    protected async override Task OnAfterRenderAsync(bool firstRender)
+    {
+        //chỉ chạy lần đầu và khi RAM đang rỗng
+        if (firstRender)
+        {
+            objRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("listenForLogout", objRef);
+            if (isLoading)
+            {
+                try
+                {
+                    string savedUser = await localStorage.GetItemAsync<string>("sessionFullName");
+                    //nếu tìm thấy thông tin trong localStorage
+                    if (!string.IsNullOrEmpty(savedUser))
+                    {
+                        //khôi phục lại thông tin
+                        MyUser.FullName = savedUser;
+                        isLoading = false;
+                        SetupChat();
+                        //lý do dùng ở hàm after mà ko phải oninit là vì oninit chưa có thiết lập xong kết nối JS và C#
+                        //không phải khi logout mới chạy vô lần nữa, mà nó đã ở đó sẵn rồi
+                        //logout thì nó gọi thôi
+                    }
+                    else
+                    {
+                        //nếu không tìm thấy trong localStorage
+                        nav.NavigateTo("/", forceLoad: true);
+                    }
+                }
+                catch (Exception e)
+                {
+                    nav.NavigateTo("/", forceLoad: true);
+                }
+            }
+
+        }
+    }
+
+    void SetupChat()
+    {
+        ChatService.OnChange -= RefreshUI;
+        ChatService.OnChange += RefreshUI;
+        ChatService.NotifyStateChanged();
+    }
+
+
+    private void Send()
+    {
+        if (!string.IsNullOrWhiteSpace(newMessage))
+        {
+            // Gửi tin nhắn vào kho chung
+            ChatService.SendMessage(MyUser.UserName, newMessage, nowVn.ToString("HH:mm"));
+            // Xóa ô nhập
+            newMessage = "";
+        }
+    }
+
+    // Hàm nhận sự kiện Enter
+    private void EnterKey(KeyboardEventArgs e)
+    {
+        if (e.Key.Equals("Enter"))
+        {
+            Send();
+        }
+    }
+
+    // Hàm làm mới giao diện
+    private async void RefreshUI()
+    {
+        //câu lệnh thông báo đã có thay đổi, client hãy render lại đi
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        await JS.InvokeVoidAsync("scrollChatToBottom", "chatBox");
+    }
+
+    public void Dispose()
+    {
+        // Khi tắt trang, hủy đăng ký để tránh lỗi bộ nhớ
+        ChatService.OnChange -= RefreshUI;
+        objRef?.Dispose();
+    }
+
+
+    public async Task Logout()
+    {
+        await localStorage.RemoveItemAsync("sessionUser");
+        await localStorage.RemoveItemAsync("sessionFullName");
+        MyUser.UserName = "";
+        ChatService.NotifyStateChanged();
+        nav.NavigateTo("/", forceLoad: true);
+    }
+
+
+    //phải có dòng [JSInvokable] mới gọi được từ JS
+    [JSInvokable]
+    public void ForceLogout()
+    {
+        MyUser.UserName = "";
+        nav.NavigateTo("/", forceLoad: true);
+    }
+}
+
+
+
+@*
+protected override async Task OnInitializedAsync()
+    {
+        //nếu như chưa đăng nhập thì quay về trang chủ
+        if (string.IsNullOrEmpty(MyUser.UserName))
+        {
+            nav.NavigateTo("/");
+        }
+        //nếu đăng nhập rồi 
+        else
+        {
+            //thì add hàm refreshUI vào
+            ChatService.OnChange += RefreshUI;
+            //trường hợp đã có tin nhắn cũ thì cần phải kích hoạt invoke để vẽ lại giao diện
+            ChatService.NotifyStateChanged();
+        }
+    }
+đã tạo thành công sessionUser rồi nhưng khi F5 lại bị mất do
+server xóa sạch bộ nhớ RAM của phiên cũ
+MyUser được tạo mới -> username bị rỗng
+-> câu lệnh if (string.IsNullOrEmpty(MyUser.UserName)) thành true
+-> đưa về "/"
+vấn đề ở ta chưa cho code cơ hội để tìm kiếm trong localStorage để khôi phục lại tên
+trước khi kiểm tra
+
+giải pháp:
+chuyển sang OnAfterRenderAysnc
+1. vào trang -> loading
+2. load xong (AfterRender) -> vào localStorage tìm thông tin cũ
+Nếu có -> gán lại MyUser -> hiện chat
+Nếu ko -> về "/"
+
+
+1. kỹ thuật đăng ký an toàn, xóa trước thêm sau
+-= có nghĩa là nếu đã có thì xóa đi, nếu chưa có thì ko làm gì cả
++= thêm mới vào
+giúp luôn đảm bảo an toàn không bị nhận đôi thông báo
+
+
+2. firstRender hoạt động như nào
+phân biệt component và trình duyệt
+khi ấn F5 (nút refresh) -> reload toàn bộ trang web -> firstRender true
+từ login sang /chatBox -> reaload toàn bộ trang web -> firstRender true
+
+nhập nội dung chat -> component vẽ giao diện hiện chữ đang rõ -> firstRender false
+bấm nút gửi -> component vẽ lại tin nhắn mới -> firstRender false
+ 
+hàm OnAfterRenderAsync chạy rất nhiều lần
+gõ 1 chữ cái -> chạy 1 lần
+nhận 1 tin nhắn -> chạy 1 lần
+Việc đọc tử LocalStorage là chậm chạp và tốn tài nguyên nếu ko có if(firstRender)
+thì mỗi lần gõ lại vào ổ cứng kierm tra session -> web siêu lag
+do đó chỉ cần kiểm tra đúng 1 lần duy nhất lúc boxChat sinh ra (F5 hoặc sau chuyển trang) là đủ
+
+
+
+
+OnInitiazliedAsync() vs OnAfterRenderAsync()
+2 hàm trên thuộc Component Lifecycle, dùng xử lý logic khi component được tạo ra và hiển thị
+
+OnInitializedAsync() chạy TRƯỚC khi component được vẽ lần đầu
+OnAfterRenderAsync() chạy SAU khi component đã vẽ và hiển thị
+
+OnInitializedAsync() tải dữ liệu từ server/DB, khởi tạo biến
+OnAfterRenderAsync() tương tác tới js, DOM, animation, logic cần chạy
+sau khi component đã chắc chắn ổn định
+
+OnInitializedAsync() chạy trên server
+OnAfterRenderAsync() chạy trên client/browser sau khi server gửi HTML
+
+cả 2 đều cho phép await
+
+
+Luồng login -> chatBox, và F5
+khi từ login sang chatBox, hoặc F5 blazor sẽ tạo component chatBox
+OnInitialized() chạy đầu tiên, OnAfterRenderAsync() chạy để tương tác với trình duyệt
+
+
+LocalStorage chỉ có ở trình duyệt, mà OnInitializedAsync() chạy trên server
+nên chỉ gọi localStorage, JS.InvokeAsync bên trong OnAfterRenderAsync()
+ 
+=====================================
+CÂU HỎI THẮC MẮC
+khi load component/file .razor (có @page hoặc ko)
+1. component được load là file .razor đúng ko? có bắt buộc phải có @page ko hay load file .razor là được
+2. nếu như onafter chạy liên tục khi load trang, khi gõ chữ, nhận tin
+tức là nó rất quan trọng, việc ta làm ở đây là tạo ra 1 hàm override với 1 tham số với chức năng mới là khôi phục dữ liệu
+nên nó nặng, do đó ta mới cần điều kiện chạy, còn nếu ta dùng hàm onafter mà ko có tham số thì nó sẽ rất rất lag đúng chứ
+ 
+GIẢI THÍCH:
+1.
+trong blazor, mọi file .razor đều là component
+file có @page -> routable component (component định tuyến)
+ko có @page -> reusable component (componet tái sử dụng/widget)
+
+thời điểm load là khác nhau
+@page: load khi router thấy URL trên client khớp với @page
+ko có @page: khi component cha gặp thẻ component như <Header/> (Header.razor) trong HTML
+cả 2 đều chạy đầy đủ OnInitializedAsync() và OnAfterRenderAsync()
+
+thời điểm dispose
+@page: khi chuyển sang trang khác (vd về home)
+ko có @page: khi chuyển trang hoặc code logic ẩn nó đi vd: if(showButton == false)
+
+? tiếp theo, vậy là onini và onafterrender chỉ chạy 1 lần hay chạy nhiều lần khi load 1 trang có nhiều component con?
+-> chạy nhiều lần
+vd: ABC.razor @page "/abc" có 2 component <Header/> với <Footer/> 
+thì trình tự là
+OnInit ABC.razor
+OnInit Header.razor OnAfter Header.razor
+OnInit Footer.razor OnAfter Footer.razor
+OnAfter ABC.razor
+-> mỗi component là 1 thế giới độc lập, cho phép tải dữ liệu riêng biệt từng phần mà ko ảnh hưởng đến nhau
+
+
+2. Hàm override sẽ hoạt động mỗi khi nhắn tin/nhận tin, còn hàm gốc thì rỗng tuếch
+? tiếp theo, nếu như vậy thì ta có làm mất chức năng của hàm gốc ko, vì nó được gọi mỗi khi gõ ký tự
+nhận tin nhắn,... tức là gọi rất nhiều lần mà
+-> Hàm gốc thật sự rỗng vì nó là dấu mốc, blazor cần 1 điểm để gọi sau khi vẽ xong, dù ko làm gì
+nhưng nó vẫn đánh dấu được thởi điểm
+nó cho phép dev can thiệp bằng cách để là virtual và cho phép ghi đè bổ sung logic riêng vào thời điểm
+quan trọng đó
+nếu blazor nhét sẵn code phức tạp vào nó, 99% component ko cần logic đó sẽ chạy thừa thãi, chậm ứng dụng
+hàm gốc: đánh dấu thời điểm, là đã hoàn thành chức năng rồi
+hàm override: thực hiện các công việc cần thiết
+
+giống như cơ chế đa hình
+ComponentBase là class cha
+Index.razor là class con
+hàm OnAfter... gốc -> đánh dấu thời điểm
+hàm OnAfer... override -> logic khôi phục
+khi gọi từ index.razor thì hệ thống sẽ gọi hàm override
+
+
+tương tự như OnAfter... thì OnInitializedAsync() hàm gốc chỉ dùng để đánh dấu
+thời điểm component được sinh ra và cho phép override mở rộng
+ 
+
+PHÂN BIỆT CÓ VÀ KO CÓ ASYNC
+OnInitialized() là hàm đồng độ -> return void
+
+OnInitializedAsync() là hàm bất đồng bộ -> return Task
+
+nếu có chữ Async thì phải return task
+
+phải xem là có dùng await hay ko nếu có thì async Task còn ko thì void
+
+nếu if else cơ bản -> void OnInitialized()
+// ✅ ĐÚNG: Nhanh gọn, không await
+protected override void OnInitialized()
+{
+    if (!string.IsNullOrEmpty(MyUser.UserName))
+    {
+        isLoading = false;
+    }
+}
+
+nếu await -> async Task OnInitializedAsync()
+✅: Có việc nặng cần chờ
+protected override async Task OnInitializedAsync()
+{
+    isLoading = true; // Bật loading
+    
+    // Gặp await -> Blazor tạm dừng hàm này -> Vẽ giao diện Loading ra màn hình
+    ChatHistory = await Database.GetMessagesAsync(); 
+    
+    // Khi lấy xong -> Hàm chạy tiếp -> Tắt loading
+    isLoading = false; 
+} 
+// Kết thúc hàm -> Blazor vẽ lại giao diện lần nữa (lần này có tin nhắn)
+ 
+ 
+Trong Blazor Server ta sẽ ko dùng OnAfterRender() mà chỉ dùng OnAfterRenderAsync() mà thôi
+vì cần dùng js, localStorage đều cần await
+ 
+
+
+nav.navigateTo("/") blazor cố gắng chuyển hướng mượt mà trong ứng dụng
+nav.navigateTo("/", forceLoad: true) yêu cầu trình duyệt thực hiện HTTP request, tải lại trang từ server
+giống với tự rõ URl, sẽ buộc toàn bộ component bị dispose và ứng dụng khởi động lại
+ *@
